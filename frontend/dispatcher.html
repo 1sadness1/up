@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Диспетчер - ТехноЛогистик</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="dashboard">
+    <div class="header">
+      <h1>🔧 Модуль сервиса - ТехноЛогистик</h1>
+      <div class="user-info">
+        <span id="userName"></span>
+        <button class="logout-btn" onclick="logout()">Выход</button>
+      </div>
+    </div>
+    <div class="content">
+      <div class="card">
+        <h3>🛠️ Новая заявка</h3>
+        <div class="form-row">
+          <input type="text" id="clientName" placeholder="ФИО клиента">
+          <input type="text" id="clientPhone" placeholder="Телефон">
+        </div>
+        <input type="text" id="address" placeholder="Адрес">
+        <div class="form-row">
+          <input type="text" id="equipment" placeholder="Модель оборудования">
+          <textarea id="problem" rows="2" placeholder="Описание проблемы"></textarea>
+        </div>
+        <button onclick="createRequest()">Создать заявку</button>
+        <div id="createResult" class="result"></div>
+      </div>
+
+      <div class="card">
+        <h3>📋 Активные заявки</h3>
+        <div style="overflow-x:auto">
+          <table id="requestsTable">
+            <thead><tr><th>№</th><th>Клиент</th><th>Адрес</th><th>Оборудование</th><th>Статус</th><th>Инженер</th><th>Действие</th></tr></thead>
+            <tbody><tr><td colspan="7">Загрузка...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>👨‍🔧 Инженеры</h3>
+        <div style="overflow-x:auto">
+          <table id="engineersTable">
+            <thead><tr><th>Имя</th><th>Город</th><th>Статус</th><th>Действие</th></tr></thead>
+            <tbody><tr><td colspan="4">Загрузка...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    let currentUser = null;
+
+    async function loadUser() {
+      const user = localStorage.getItem('user');
+      if (!user) window.location.href = 'login.html';
+      currentUser = JSON.parse(user);
+      document.getElementById('userName').textContent = currentUser.fullname;
+    }
+
+    async function loadRequests() {
+      const res = await fetch('http://localhost:3000/api/service-requests');
+      const requests = await res.json();
+      const tbody = document.querySelector('#requestsTable tbody');
+      if (requests.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7">Нет заявок</td></tr>';
+        return;
+      }
+      tbody.innerHTML = requests.map(r => `
+        <tr>
+          <td>${r.request_number}</td>
+          <td>${r.client_name}</td>
+          <td>${r.client_address}</td>
+          <td>${r.equipment_model || '-'}</td>
+          <td><span class="status-badge status-${r.status}">${r.status}</span></td>
+          <td>${r.engineer_name || 'Не назначен'}</td>
+          <td>${r.status === 'new' ? `<button onclick="assignEngineer(${r.id})">Назначить</button>` : r.status === 'assigned' ? `<button onclick="completeRequest(${r.id})">Завершить</button>` : '-'}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function loadEngineers() {
+      const res = await fetch('http://localhost:3000/api/engineers');
+      const engineers = await res.json();
+      const tbody = document.querySelector('#engineersTable tbody');
+      tbody.innerHTML = engineers.map(e => `
+        <tr>
+          <td>${e.fullname}</td>
+          <td>${e.city}</td>
+          <td>${e.is_available ? '🟢 Свободен' : '🔴 Занят'}</td>
+          <td><button onclick="selectForRequest(${e.id}, '${e.fullname}')">Выбрать</button></td>
+        </tr>
+      `).join('');
+    }
+
+    let selectedEngineerId = null;
+    let selectedRequestId = null;
+
+    function selectForRequest(engineerId, name) {
+      selectedEngineerId = engineerId;
+      alert(`Инженер ${name} выбран. Теперь выберите заявку`);
+    }
+
+    async function assignEngineer(requestId) {
+      if (!selectedEngineerId) {
+        alert('Сначала выберите инженера из таблицы');
+        return;
+      }
+      const res = await fetch('http://localhost:3000/api/assign-engineer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId, engineerId: selectedEngineerId })
+      });
+      if (res.ok) {
+        alert('Инженер назначен');
+        loadRequests();
+        loadEngineers();
+        selectedEngineerId = null;
+      }
+    }
+
+    async function completeRequest(requestId) {
+      const res = await fetch('http://localhost:3000/api/complete-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId })
+      });
+      if (res.ok) {
+        alert('Заявка завершена');
+        loadRequests();
+        loadEngineers();
+      }
+    }
+
+    async function createRequest() {
+      const data = {
+        client_name: document.getElementById('clientName').value,
+        client_phone: document.getElementById('clientPhone').value,
+        client_address: document.getElementById('address').value,
+        equipment_model: document.getElementById('equipment').value,
+        problem_desc: document.getElementById('problem').value
+      };
+      
+      if (!data.client_name || !data.client_address) {
+        alert('Заполните имя и адрес');
+        return;
+      }
+      
+      const res = await fetch('http://localhost:3000/api/create-service-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      const result = await res.json();
+      document.getElementById('createResult').innerHTML = `<div class="success">✅ Заявка ${result.requestNumber} создана!</div>`;
+      document.getElementById('clientName').value = '';
+      document.getElementById('clientPhone').value = '';
+      document.getElementById('address').value = '';
+      document.getElementById('equipment').value = '';
+      document.getElementById('problem').value = '';
+      loadRequests();
+      setTimeout(() => {
+        document.getElementById('createResult').innerHTML = '';
+      }, 3000);
+    }
+
+    function logout() {
+      localStorage.removeItem('user');
+      window.location.href = 'login.html';
+    }
+
+    loadUser();
+    loadRequests();
+    loadEngineers();
+  </script>
+</body>
+</html>

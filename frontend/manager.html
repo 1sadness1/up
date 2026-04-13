@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Менеджер - ТехноЛогистик</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="dashboard">
+    <div class="header">
+      <h1>📦 Модуль продаж - ТехноЛогистик</h1>
+      <div class="user-info">
+        <span id="userName"></span>
+        <button class="logout-btn" onclick="logout()">Выход</button>
+      </div>
+    </div>
+    <div class="content">
+      <div class="card">
+        <h3>🚀 Создание счёта</h3>
+        <div class="form-row">
+          <select id="product">
+            <option value="">Загрузка...</option>
+          </select>
+          <input type="number" id="quantity" placeholder="Количество">
+          <select id="city">
+            <option value="Москва">Москва</option>
+            <option value="СПб">Санкт-Петербург</option>
+            <option value="Екб">Екатеринбург</option>
+            <option value="Новосибирск">Новосибирск</option>
+          </select>
+        </div>
+        <button onclick="checkStock()">Проверить наличие</button>
+        <div id="stockResult" class="result"></div>
+      </div>
+
+      <div class="card" id="orderForm" style="display:none;">
+        <h3>📝 Данные клиента</h3>
+        <div class="form-row">
+          <input type="text" id="clientName" placeholder="ФИО клиента">
+          <input type="text" id="clientPhone" placeholder="Телефон">
+        </div>
+        <textarea id="address" rows="2" placeholder="Адрес доставки"></textarea>
+        <button onclick="createOrder()">✅ Создать заказ</button>
+        <div id="orderResult" class="result"></div>
+      </div>
+
+      <div class="card">
+        <h3>📋 Мои заказы</h3>
+        <div style="overflow-x:auto">
+          <table id="ordersTable">
+            <thead><tr><th>№</th><th>Клиент</th><th>Город</th><th>Сумма</th><th>Статус</th></tr></thead>
+            <tbody><tr><td colspan="5">Загрузка...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    let currentUser = null;
+    let currentCheck = null;
+
+    async function loadUser() {
+      const user = localStorage.getItem('user');
+      if (!user) window.location.href = 'login.html';
+      currentUser = JSON.parse(user);
+      document.getElementById('userName').textContent = currentUser.fullname;
+    }
+
+    async function loadProducts() {
+      const res = await fetch('http://localhost:3000/api/products');
+      const products = await res.json();
+      const select = document.getElementById('product');
+      select.innerHTML = '<option value="">Выберите товар</option>';
+      products.forEach(p => {
+        select.innerHTML += `<option value="${p.id}" data-price="${p.price}">${p.name} - ${p.price}₽</option>`;
+      });
+    }
+
+    async function loadOrders() {
+      const res = await fetch('http://localhost:3000/api/orders');
+      const orders = await res.json();
+      const tbody = document.querySelector('#ordersTable tbody');
+      if (orders.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5">Нет заказов</td></tr>';
+        return;
+      }
+      tbody.innerHTML = orders.map(o => `
+        <tr>
+          <td>${o.order_number}</td>
+          <td>${o.client_name}</td>
+          <td>${o.delivery_city}</td>
+          <td>${o.total}₽</td>
+          <td>${o.status}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function checkStock() {
+      const productId = document.getElementById('product').value;
+      const quantity = document.getElementById('quantity').value;
+      const city = document.getElementById('city').value;
+      
+      if (!productId || !quantity) {
+        alert('Выберите товар и количество');
+        return;
+      }
+      
+      const res = await fetch('http://localhost:3000/api/check-stock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId, quantity: parseInt(quantity), city })
+      });
+      const data = await res.json();
+      
+      if (data.available) {
+        document.getElementById('stockResult').innerHTML = `<div class="success">✅ В наличии! Доставка: ${data.deliveryCost}₽, Итого: ${data.totalCost}₽</div>`;
+        document.getElementById('orderForm').style.display = 'block';
+        currentCheck = { productId, quantity, city, totalCost: data.totalCost };
+      } else {
+        document.getElementById('stockResult').innerHTML = `<div class="error-msg">❌ Нет в наличии. Доступно: ${data.stock} шт.</div>`;
+        document.getElementById('orderForm').style.display = 'none';
+      }
+    }
+
+    async function createOrder() {
+      const clientName = document.getElementById('clientName').value;
+      const clientPhone = document.getElementById('clientPhone').value;
+      const address = document.getElementById('address').value;
+      
+      if (!clientName || !address) {
+        alert('Заполните данные клиента');
+        return;
+      }
+      
+      const res = await fetch('http://localhost:3000/api/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_name: clientName,
+          client_phone: clientPhone,
+          delivery_city: currentCheck.city,
+          delivery_address: address,
+          product_id: currentCheck.productId,
+          quantity: parseInt(document.getElementById('quantity').value),
+          total: currentCheck.totalCost
+        })
+      });
+      const data = await res.json();
+      document.getElementById('orderResult').innerHTML = `<div class="success">✅ Заказ ${data.orderNumber} создан!</div>`;
+      document.getElementById('orderForm').style.display = 'none';
+      document.getElementById('clientName').value = '';
+      document.getElementById('clientPhone').value = '';
+      document.getElementById('address').value = '';
+      loadOrders();
+    }
+
+    function logout() {
+      localStorage.removeItem('user');
+      window.location.href = 'login.html';
+    }
+
+    loadUser();
+    loadProducts();
+    loadOrders();
+  </script>
+</body>
+</html>
